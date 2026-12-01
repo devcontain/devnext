@@ -1,6 +1,7 @@
 import express from "express";
 import { collectDefaultMetrics, register } from "prom-client";
 import { initializeDatabase } from './database/schema';
+import { activityRouter } from './api/activity-route';
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
@@ -11,6 +12,8 @@ initializeDatabase();
 collectDefaultMetrics();
 
 app.use(express.static("public"));
+app.use(express.json({ limit: '100kb' }));
+app.use('/api/activity', activityRouter);
 
 app.get("/metrics", async (_req, res) => {
     res.set("Content-Type", register.contentType);
