@@ -2,12 +2,15 @@ import express from "express";
 import { collectDefaultMetrics, register } from "prom-client";
 import { initializeDatabase } from './database/schema';
 import { activityRouter } from './api/activity-route';
+import { database } from './database/database';
+import { getStatistics } from './statistics/statistics-service';
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
 import path from "path";
 
 initializeDatabase();
+console.log(JSON.stringify(getStatistics(database), null, 2));
 
 collectDefaultMetrics();
 

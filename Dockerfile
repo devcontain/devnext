@@ -1,4 +1,8 @@
 FROM node:24-alpine
+
+RUN apk add --no-cache tzdata
+ENV TZ=Europe/Berlin
+
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
