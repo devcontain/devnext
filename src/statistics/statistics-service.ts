@@ -23,6 +23,7 @@ export interface DevNextStatistics {
     sessions: StatisticCounter;
     hours: StatisticCounter;
     latestSessionSeconds: number;
+    latestSessionEndedAt: string | null;
 }
 
 interface SessionRow {
@@ -121,7 +122,7 @@ function getCommits(db: DatabaseSync): CommitRow[] {
 // Session duration
 // ============================================================
 
-function getNetSessionSeconds(
+export function getNetSessionSeconds(
     session: SessionRow,
     pauses: PauseRow[],
     now: Date,
@@ -310,6 +311,16 @@ function getLatestSessionSeconds(
     );
 }
 
+function getLatestSessionEndedAt(
+    sessions: SessionRow[]
+): string | null {
+    return sessions
+        .filter(session => session.ended_at !== null)
+        .sort((a, b) =>
+            Date.parse(b.ended_at!) - Date.parse(a.ended_at!)
+        )[0]?.ended_at ?? null;
+}
+
 // ============================================================
 // Public statistics function
 // ============================================================
@@ -356,6 +367,10 @@ export function getStatistics(
             sessions,
             pauses,
             now
+        ),
+
+        latestSessionEndedAt: getLatestSessionEndedAt(
+            sessions
         )
     };
 }

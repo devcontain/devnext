@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { getNetSessionSeconds } from './statistics-service';
 
 export interface GitLogEntry {
     hash: string;
@@ -10,7 +11,10 @@ export interface GitLogEntry {
 
 export interface ContributionDay {
     date: string;
+    developmentSeconds: number;
+    sessions: number;
     count: number;
+    projects: string[];
     level: number;
 }
 
@@ -26,6 +30,20 @@ interface CommitRow {
     message: string;
     project: string;
     committed_at: string;
+}
+
+interface SessionRow {
+    id: number;
+    project: string;
+    started_at: string;
+    ended_at: string | null;
+}
+
+interface PauseRow {
+    id: number;
+    session_id: number;
+    started_at: string;
+    ended_at: string | null;
 }
 
 const sessionCommands = [
@@ -53,6 +71,30 @@ function getCommitRows(db: DatabaseSync): CommitRow[] {
             ON projects.id = sessions.project_id
         ORDER BY commits.id DESC
     `).all() as unknown as CommitRow[];
+}
+
+function getSessionRows(db: DatabaseSync): SessionRow[] {
+    return db.prepare(`
+        SELECT
+            sessions.id,
+            projects.name AS project,
+            sessions.started_at,
+            sessions.ended_at
+        FROM sessions
+        INNER JOIN projects
+            ON projects.id = sessions.project_id
+    `).all() as unknown as SessionRow[];
+}
+
+function getPauseRows(db: DatabaseSync): PauseRow[] {
+    return db.prepare(`
+        SELECT
+            id,
+            session_id,
+            started_at,
+            ended_at
+        FROM pauses
+    `).all() as unknown as PauseRow[];
 }
 
 // ============================================================
@@ -90,11 +132,11 @@ function getLocalDate(date: Date): string {
 // Contribution levels
 // ============================================================
 
-function getContributionLevel(count: number): number {
-    if (count === 0) return 0;
-    if (count <= 2) return 1;
-    if (count <= 5) return 2;
-    if (count <= 10) return 3;
+function getContributionLevel(seconds: number): number {
+    if (seconds === 0) return 0;
+    if (seconds < 3600) return 1;
+    if (seconds < 10800) return 2;
+    if (seconds < 21600) return 3;
 
     return 4;
 }
@@ -105,34 +147,89 @@ function getContributionLevel(count: number): number {
 
 function getContributions(
     commits: CommitRow[],
+    sessions: SessionRow[],
+    pauses: PauseRow[],
     now: Date
 ): ContributionDay[] {
     const year = now.getFullYear();
-    const counts = new Map<string, number>();
     const contributions: ContributionDay[] = [];
-
-    for (const commit of commits) {
-        const date = new Date(commit.committed_at);
-
-        if (date.getFullYear() !== year) {
-            continue;
-        }
-
-        const key = getLocalDate(date);
-
-        counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
 
     const currentDay = new Date(year, 0, 1);
 
     while (currentDay.getFullYear() === year) {
-        const date = getLocalDate(currentDay);
-        const count = counts.get(date) ?? 0;
+
+        const dayStart = new Date(currentDay);
+
+        const dayEnd = new Date(currentDay);
+        dayEnd.setDate(dayEnd.getDate() + 1);
+
+        const effectiveEnd = new Date(
+            Math.min(dayEnd.getTime(), now.getTime())
+        );
+
+        const projects = new Set<string>();
+
+        let developmentSeconds = 0;
+        let sessionCount = 0;
+        let commitCount = 0;
+
+        if (effectiveEnd.getTime() >= dayStart.getTime()) {
+
+            for (const session of sessions) {
+
+                const startedAt = Date.parse(
+                    session.started_at
+                );
+
+                const seconds = getNetSessionSeconds(
+                    session,
+                    pauses,
+                    effectiveEnd,
+                    dayStart
+                );
+
+                const startedToday =
+                    startedAt >= dayStart.getTime() &&
+                    startedAt < dayEnd.getTime() &&
+                    startedAt <= now.getTime();
+
+                developmentSeconds += seconds;
+
+                if (startedToday) {
+                    sessionCount++;
+                }
+
+                if (seconds > 0 || startedToday) {
+                    projects.add(session.project);
+                }
+            }
+
+            for (const commit of commits) {
+
+                const committedAt = Date.parse(
+                    commit.committed_at
+                );
+
+                if (
+                    committedAt >= dayStart.getTime() &&
+                    committedAt < dayEnd.getTime() &&
+                    committedAt <= now.getTime()
+                ) {
+                    commitCount++;
+                    projects.add(commit.project);
+                }
+            }
+        }
 
         contributions.push({
-            date,
-            count,
-            level: getContributionLevel(count)
+            date: getLocalDate(currentDay),
+            developmentSeconds,
+            sessions: sessionCount,
+            count: commitCount,
+            projects: [...projects].sort(),
+            level: getContributionLevel(
+                developmentSeconds
+            )
         });
 
         currentDay.setDate(currentDay.getDate() + 1);
@@ -149,16 +246,27 @@ export function getActivityHistory(
     db: DatabaseSync,
     now: Date = new Date()
 ): ActivityHistory {
+
     const commits = getCommitRows(db);
+    const sessions = getSessionRows(db);
+    const pauses = getPauseRows(db);
 
     commits.sort((a, b) =>
-        Date.parse(b.committed_at) - Date.parse(a.committed_at)
+        Date.parse(b.committed_at) -
+        Date.parse(a.committed_at)
     );
 
     return {
         latestProject: commits[0]?.project ?? null,
         latestCommitAt: commits[0]?.committed_at ?? null,
+
         gitLog: getGitLog(commits),
-        contributions: getContributions(commits, now)
+
+        contributions: getContributions(
+            commits,
+            sessions,
+            pauses,
+            now
+        )
     };
 }
