@@ -6,3 +6,9 @@ services:
       - "4000:4000"
     environment:
       PORT: 4000
+    volumes:
+      - devnext-data:/data
+
+volumes:
+  devnext-data:
+    name: devnext-data

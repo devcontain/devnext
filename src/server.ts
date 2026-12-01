@@ -1,9 +1,12 @@
 import express from "express";
 import { collectDefaultMetrics, register } from "prom-client";
+import { initializeDatabase } from './database/schema';
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
 import path from "path";
+
+initializeDatabase();
 
 collectDefaultMetrics();
 
