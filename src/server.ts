@@ -1,20 +1,32 @@
 import express from "express";
+import path from "path";
 import { collectDefaultMetrics, register } from "prom-client";
 import { initializeDatabase } from './database/schema';
-import { activityRouter } from './api/activity-route';
 import { database } from './database/database';
-import { getStatistics } from './statistics/statistics-service';
-import { getActivityHistory } from './statistics/activity-history-service';
+import { SyncService } from './sync/sync-service';
+import { HeartbeatService } from './heartbeat/heartbeat-service';
+
+import {
+    activityRouter,
+    setCommitProcessedCallback
+} from './api/activity-route';
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
-import path from "path";
 
 initializeDatabase();
-console.log(JSON.stringify({
-    statistics: getStatistics(database),
-    activityHistory: getActivityHistory(database)
-}, null, 2));
+
+const syncService = new SyncService(database);
+
+setCommitProcessedCallback(() => {
+    void syncService.sync().catch(error => {
+        console.error('DevNext: Activity sync failed.', error);
+    });
+});
+
+const heartbeatService = new HeartbeatService(
+    () => syncService.sync()
+);
 
 collectDefaultMetrics();
 
@@ -77,13 +89,29 @@ app.get("/security/runner", (req, res) => {
 
 const server = app.listen(port, () => {
     console.log(`Server läuft auf http://localhost:${port}`);
+
+    if (syncService.isConfigured()) {
+        heartbeatService.start();
+    } else {
+        console.log('DevNext: Sync not configured.');
+    }
 });
 
 process.on("SIGTERM", () => {
     console.log("SIGTERM empfangen – Server wird beendet.");
 
-    server.close(() => {
-        console.log("Server sauber beendet.");
-        process.exit(0);
+    heartbeatService.stop();
+
+    server.close(async () => {
+        try {
+            await syncService.shutdown();
+        } catch (error) {
+            console.error('DevNext: Final sync failed.', error);
+        } finally {
+            database.close();
+
+            console.log("Server sauber beendet.");
+            process.exit(0);
+        }
     });
 });

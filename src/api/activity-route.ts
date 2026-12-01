@@ -5,6 +5,14 @@ import { timingSafeEqual } from 'node:crypto';
 
 export const activityRouter = Router();
 
+let onCommitProcessed: (() => void) | null = null;
+
+export function setCommitProcessedCallback(
+    callback: () => void
+): void {
+    onCommitProcessed = callback;
+}
+
 /**
  * Validates the activity API token.
  * @param {string | undefined} authorization - Authorization header.
@@ -59,4 +67,8 @@ activityRouter.post('/', (req, res) => {
     res.status(200).json({
         processed
     });
+
+    if (processed) {
+        onCommitProcessed?.();
+    }
 });
