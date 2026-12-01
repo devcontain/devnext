@@ -30,5 +30,13 @@ export function initializeDatabase(): void {
             committed_at TEXT NOT NULL,
             FOREIGN KEY (session_id) REFERENCES sessions(id)
         );
+
+        CREATE TABLE IF NOT EXISTS pauses (
+            id INTEGER PRIMARY KEY,
+            session_id INTEGER NOT NULL,
+            started_at TEXT NOT NULL,
+            ended_at TEXT,
+            FOREIGN KEY (session_id) REFERENCES sessions(id)
+        );
     `);
 }
