@@ -151,12 +151,13 @@ function getContributions(
     pauses: PauseRow[],
     now: Date
 ): ContributionDay[] {
-    const year = now.getFullYear();
     const contributions: ContributionDay[] = [];
 
-    const currentDay = new Date(year, 0, 1);
+    const currentDay = new Date(now);
+    currentDay.setHours(0, 0, 0, 0);
+    currentDay.setDate(currentDay.getDate() - 364);
 
-    while (currentDay.getFullYear() === year) {
+    while (currentDay.getTime() <= now.getTime()) {
 
         const dayStart = new Date(currentDay);
 
