@@ -1,5 +1,5 @@
 import { database } from '../database/database';
-import { SessionStatus, GitCommit } from './activity-models';
+import { SessionStatus, GitCommit, SessionEvent } from './activity-models';
 
 /**
  * Determines the current session status.
@@ -51,7 +51,6 @@ export function startSession(commit: GitCommit): boolean {
 
         return true;
     } catch (error) {
-        database.exec('ROLLBACK');
         throw error;
     }
 }
@@ -89,7 +88,6 @@ export function endSession(commit: GitCommit): boolean {
 
         return true;
     } catch (error) {
-        database.exec('ROLLBACK');
         throw error;
     }
 }
@@ -213,26 +211,72 @@ export function processCommit(commit: GitCommit): boolean {
         let processed = false;
 
         if (!existingCommit && isTimestampValid(commit)) {
-            switch (commit.message.trim()) {
-                case 'start':
-                    processed = startSession(commit) && recordCommit(commit);
-                    break;
+            processed = recordCommit(commit);
+        }
 
-                case 'pause start':
-                    processed = startPause(commit) && recordCommit(commit);
-                    break;
+        database.exec(processed ? 'COMMIT' : 'ROLLBACK');
 
-                case 'pause end':
-                    processed = endPause(commit) && recordCommit(commit);
-                    break;
+        return processed;
+    } catch (error) {
+        database.exec('ROLLBACK');
+        throw error;
+    }
+}
 
-                case 'end':
-                    processed = recordCommit(commit) && endSession(commit);
-                    break;
+export function processSessionCommand(event: SessionEvent): boolean {
+    const timestamp = Date.parse(event.committedAt);
 
-                default:
-                    processed = recordCommit(commit);
-            }
+    if (
+        !Number.isFinite(timestamp) ||
+        Math.abs(Date.now() - timestamp) > 60_000
+    ) {
+        return false;
+    }
+
+    database.exec('BEGIN IMMEDIATE');
+
+    try {
+        const latestEvent = database.prepare(`
+            SELECT timestamp FROM (
+                SELECT started_at AS timestamp FROM sessions
+                UNION ALL
+                SELECT ended_at FROM sessions
+                UNION ALL
+                SELECT started_at FROM pauses
+                UNION ALL
+                SELECT ended_at FROM pauses
+            )
+            WHERE timestamp IS NOT NULL
+            ORDER BY julianday(timestamp) DESC
+            LIMIT 1
+        `).get();
+
+        if (
+            latestEvent &&
+            timestamp <= Date.parse(String(latestEvent.timestamp))
+        ) {
+            database.exec('ROLLBACK');
+            return false;
+        }
+
+        let processed = false;
+
+        switch (event.command) {
+            case 'start':
+                processed = startSession(event);
+                break;
+
+            case 'end':
+                processed = endSession(event);
+                break;
+
+            case 'pause start':
+                processed = startPause(event);
+                break;
+
+            case 'pause end':
+                processed = endPause(event);
+                break;
         }
 
         database.exec(processed ? 'COMMIT' : 'ROLLBACK');

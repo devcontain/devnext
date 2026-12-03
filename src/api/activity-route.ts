@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { processCommit } from '../activity/activity-manager';
-import { GitCommit } from '../activity/activity-models';
 import { timingSafeEqual } from 'node:crypto';
+import { processCommit, processSessionCommand } from '../activity/activity-manager';
+import { GitCommit, SessionEvent, SessionCommand } from '../activity/activity-models';
 
 export const activityRouter = Router();
 
@@ -43,7 +43,7 @@ activityRouter.post('/', (req, res) => {
         return;
     }
 
-    const commit: GitCommit = req.body;
+    const commit: GitCommit & { command?: SessionCommand } = req.body;
 
     if (
         !commit ||
@@ -54,7 +54,11 @@ activityRouter.post('/', (req, res) => {
         !/^devcontain\/[a-zA-Z0-9._-]+$/.test(commit.repository) ||
         !/^[a-f0-9]{40}$/.test(commit.hash) ||
         !commit.message.trim() ||
-        !Number.isFinite(Date.parse(commit.committedAt))
+        !Number.isFinite(Date.parse(commit.committedAt)) ||
+        (
+            commit.command !== undefined &&
+            !['start', 'end', 'pause start', 'pause end'].includes(commit.command)
+        )
     ) {
         res.status(400).json({
             error: 'Invalid commit data'
@@ -62,7 +66,9 @@ activityRouter.post('/', (req, res) => {
         return;
     }
 
-    const processed = processCommit(commit);
+    const processed = commit.command !== undefined
+        ? processSessionCommand(commit as SessionEvent)
+        : processCommit(commit);
 
     res.status(200).json({
         processed

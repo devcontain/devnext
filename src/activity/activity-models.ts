@@ -8,3 +8,7 @@ export interface GitCommit {
     message: string;
     committedAt: string;
 }
+
+export interface SessionEvent extends GitCommit {
+    command: SessionCommand;
+}
