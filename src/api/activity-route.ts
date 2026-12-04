@@ -57,7 +57,7 @@ activityRouter.post('/', (req, res) => {
         !Number.isFinite(Date.parse(commit.committedAt)) ||
         (
             commit.command !== undefined &&
-            !['start', 'end', 'pause start', 'pause end'].includes(commit.command)
+            !['start', 'end', 'pause start', 'pause end', 'delete'].includes(commit.command)
         )
     ) {
         res.status(400).json({

@@ -38,5 +38,10 @@ export function initializeDatabase(): void {
             ended_at TEXT,
             FOREIGN KEY (session_id) REFERENCES sessions(id)
         );
+
+        CREATE TABLE IF NOT EXISTS processed_commands (
+            hash TEXT PRIMARY KEY,
+            processed_at TEXT NOT NULL
+        );
     `);
 }

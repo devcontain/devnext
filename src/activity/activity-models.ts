@@ -1,6 +1,6 @@
 export type SessionStatus = 'inactive' | 'active' | 'paused';
 
-export type SessionCommand = 'start' | 'end' | 'pause start' | 'pause end';
+export type SessionCommand = 'start' | 'end' | 'pause start' | 'pause end' | 'delete';
 
 export interface GitCommit {
     repository: string;

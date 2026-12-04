@@ -92,6 +92,39 @@ export function endSession(commit: GitCommit): boolean {
     }
 }
 
+export function deleteSession(repository: string): boolean {
+    const session = database.prepare(`
+        SELECT sessions.id
+        FROM sessions
+        JOIN projects ON projects.id = sessions.project_id
+        WHERE projects.repository = ?
+        AND sessions.ended_at IS NOT NULL
+        ORDER BY julianday(sessions.ended_at) DESC, sessions.id DESC
+        LIMIT 1
+    `).get(repository);
+
+    if (!session) {
+        return false;
+    }
+
+    database.prepare(`
+        DELETE FROM pauses
+        WHERE session_id = ?
+    `).run(session.id);
+
+    database.prepare(`
+        DELETE FROM commits
+        WHERE session_id = ?
+    `).run(session.id);
+
+    const result = database.prepare(`
+        DELETE FROM sessions
+        WHERE id = ?
+    `).run(session.id);
+
+    return result.changes > 0;
+}
+
 /**
  * Starts a pause within the current session.
  * @param {GitCommit} commit - The pause start commit.
@@ -223,60 +256,89 @@ export function processCommit(commit: GitCommit): boolean {
     }
 }
 
-export function processSessionCommand(event: SessionEvent): boolean {
+function isCommandTimestampValid(event: SessionEvent): boolean {
     const timestamp = Date.parse(event.committedAt);
 
-    if (
-        !Number.isFinite(timestamp) ||
-        Math.abs(Date.now() - timestamp) > 60_000
-    ) {
+    return Number.isFinite(timestamp)
+        && Math.abs(Date.now() - timestamp) <= 60_000;
+}
+
+function isCommandProcessed(hash: string): boolean {
+    return !!database.prepare(`
+        SELECT hash FROM processed_commands
+        WHERE hash = ?
+    `).get(hash);
+}
+
+function isCommandChronological(event: SessionEvent): boolean {
+    const latestEvent = database.prepare(`
+        SELECT timestamp FROM (
+            SELECT started_at AS timestamp FROM sessions
+            UNION ALL
+            SELECT ended_at FROM sessions
+            UNION ALL
+            SELECT started_at FROM pauses
+            UNION ALL
+            SELECT ended_at FROM pauses
+            UNION ALL
+            SELECT processed_at FROM processed_commands
+        )
+        WHERE timestamp IS NOT NULL
+        ORDER BY julianday(timestamp) DESC
+        LIMIT 1
+    `).get();
+
+    return !latestEvent ||
+        Date.parse(event.committedAt) >
+        Date.parse(String(latestEvent.timestamp));
+}
+
+function executeSessionCommand(event: SessionEvent): boolean {
+    switch (event.command) {
+        case 'start':
+            return startSession(event);
+
+        case 'end':
+            return endSession(event);
+
+        case 'pause start':
+            return startPause(event);
+
+        case 'pause end':
+            return endPause(event);
+
+        case 'delete':
+            return deleteSession(event.repository);
+    }
+}
+
+function recordProcessedCommand(event: SessionEvent): void {
+    database.prepare(`
+        INSERT INTO processed_commands (hash, processed_at)
+        VALUES (?, ?)
+    `).run(event.hash, event.committedAt);
+}
+
+export function processSessionCommand(event: SessionEvent): boolean {
+    if (!isCommandTimestampValid(event)) {
         return false;
     }
 
     database.exec('BEGIN IMMEDIATE');
 
     try {
-        const latestEvent = database.prepare(`
-            SELECT timestamp FROM (
-                SELECT started_at AS timestamp FROM sessions
-                UNION ALL
-                SELECT ended_at FROM sessions
-                UNION ALL
-                SELECT started_at FROM pauses
-                UNION ALL
-                SELECT ended_at FROM pauses
-            )
-            WHERE timestamp IS NOT NULL
-            ORDER BY julianday(timestamp) DESC
-            LIMIT 1
-        `).get();
-
         if (
-            latestEvent &&
-            timestamp <= Date.parse(String(latestEvent.timestamp))
+            isCommandProcessed(event.hash) ||
+            !isCommandChronological(event)
         ) {
             database.exec('ROLLBACK');
             return false;
         }
 
-        let processed = false;
+        const processed = executeSessionCommand(event);
 
-        switch (event.command) {
-            case 'start':
-                processed = startSession(event);
-                break;
-
-            case 'end':
-                processed = endSession(event);
-                break;
-
-            case 'pause start':
-                processed = startPause(event);
-                break;
-
-            case 'pause end':
-                processed = endPause(event);
-                break;
+        if (processed) {
+            recordProcessedCommand(event);
         }
 
         database.exec(processed ? 'COMMIT' : 'ROLLBACK');

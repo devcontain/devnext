@@ -50,7 +50,8 @@ const sessionCommands = [
     'start',
     'pause start',
     'pause end',
-    'end'
+    'end',
+    'delete'
 ];
 
 // ============================================================
@@ -83,6 +84,7 @@ function getSessionRows(db: DatabaseSync): SessionRow[] {
         FROM sessions
         INNER JOIN projects
             ON projects.id = sessions.project_id
+        ORDER BY julianday(sessions.started_at) DESC, sessions.id DESC
     `).all() as unknown as SessionRow[];
 }
 
@@ -239,10 +241,6 @@ function getContributions(
     return contributions;
 }
 
-// ============================================================
-// Public activity history function
-// ============================================================
-
 export function getActivityHistory(
     db: DatabaseSync,
     now: Date = new Date()
@@ -258,7 +256,7 @@ export function getActivityHistory(
     );
 
     return {
-        latestProject: commits[0]?.project ?? null,
+        latestProject: sessions[0]?.project ?? null,
         latestCommitAt: commits[0]?.committed_at ?? null,
 
         gitLog: getGitLog(commits),
