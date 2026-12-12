@@ -1,5 +1,5 @@
 import { database } from '../database/database';
-import { SessionStatus, GitCommit, SessionEvent } from './activity-models';
+import { SessionStatus, GitCommit, SessionEvent, CommitResult } from './activity-models';
 
 /**
  * Determines the current session status.
@@ -227,34 +227,54 @@ function isTimestampValid(commit: GitCommit): boolean {
     return timestamp >= Date.parse(String(latestCommit.committed_at));
 }
 
+function isCommitProcessed(hash: string): boolean {
+    return !!database.prepare(`
+        SELECT id FROM commits
+        WHERE commit_hash = ?
+    `).get(hash);
+}
+
 /**
  * Processes an incoming Git commit within a transaction.
  * @param {GitCommit} commit - The incoming commit.
- * @returns {boolean} Whether the commit was processed.
+ * @returns {CommitResult} The result of the commit processing.
  */
-export function processCommit(commit: GitCommit): boolean {
+export function processCommit(commit: GitCommit): CommitResult {
     database.exec('BEGIN IMMEDIATE');
 
     try {
-        const existingCommit = database.prepare(`
-            SELECT id FROM commits
-            WHERE commit_hash = ?
-        `).get(commit.hash);
+        if (isCommitProcessed(commit.hash)) {
+            database.exec('ROLLBACK');
 
-        let processed = false;
-
-        if (!existingCommit && isTimestampValid(commit)) {
-            processed = recordCommit(commit);
+            return {
+                processed: false,
+                status: 'duplicate'
+            };
         }
+
+        if (!isTimestampValid(commit)) {
+            database.exec('ROLLBACK');
+
+            return {
+                processed: false,
+                status: 'invalid_timestamp'
+            };
+        }
+
+        const processed = recordCommit(commit);
 
         database.exec(processed ? 'COMMIT' : 'ROLLBACK');
 
-        return processed;
+        return {
+            processed,
+            status: processed ? 'recorded' : 'no_active_session'
+        };
     } catch (error) {
         database.exec('ROLLBACK');
         throw error;
     }
 }
+
 
 function isCommandTimestampValid(event: SessionEvent): boolean {
     const timestamp = Date.parse(event.committedAt);

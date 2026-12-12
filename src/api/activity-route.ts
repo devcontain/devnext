@@ -32,6 +32,41 @@ function isAuthorized(authorization: string | undefined): boolean {
         && timingSafeEqual(expected, received);
 }
 
+function isRepositoryValid(repository: string): boolean {
+    return /^devcontain\/[a-zA-Z0-9._-]+$/.test(repository);
+}
+
+function isCommitHashValid(hash: string): boolean {
+    return /^[a-f0-9]{40}$/.test(hash);
+}
+
+function isCommitMessageValid(message: string): boolean {
+    return message.trim().length > 0;
+}
+
+function isTimestampValid(timestamp: string): boolean {
+    return Number.isFinite(Date.parse(timestamp));
+}
+
+function isSessionCommandValid(command?: SessionCommand): boolean {
+    return command === undefined ||
+        ['start', 'end', 'pause start', 'pause end', 'delete'].includes(command);
+}
+
+function isCommitDataValid(
+    commit: GitCommit & { command?: SessionCommand }
+): boolean {
+    return !!commit &&
+        typeof commit.repository === 'string' &&
+        typeof commit.hash === 'string' &&
+        typeof commit.message === 'string' &&
+        typeof commit.committedAt === 'string' &&
+        isRepositoryValid(commit.repository) &&
+        isCommitHashValid(commit.hash) &&
+        isCommitMessageValid(commit.message) &&
+        isSessionCommandValid(commit.command);
+}
+
 /**
  * Receives and processes an authenticated Git commit.
  */
@@ -45,36 +80,28 @@ activityRouter.post('/', (req, res) => {
 
     const commit: GitCommit & { command?: SessionCommand } = req.body;
 
-    if (
-        !commit ||
-        typeof commit.repository !== 'string' ||
-        typeof commit.hash !== 'string' ||
-        typeof commit.message !== 'string' ||
-        typeof commit.committedAt !== 'string' ||
-        !/^devcontain\/[a-zA-Z0-9._-]+$/.test(commit.repository) ||
-        !/^[a-f0-9]{40}$/.test(commit.hash) ||
-        !commit.message.trim() ||
-        !Number.isFinite(Date.parse(commit.committedAt)) ||
-        (
-            commit.command !== undefined &&
-            !['start', 'end', 'pause start', 'pause end', 'delete'].includes(commit.command)
-        )
-    ) {
+    if (!isCommitDataValid(commit)) {
         res.status(400).json({
             error: 'Invalid commit data'
         });
         return;
     }
 
-    const processed = commit.command !== undefined
-        ? processSessionCommand(commit as SessionEvent)
+    if (!isTimestampValid(commit.committedAt)) {
+        res.status(400).json({
+            processed: false,
+            status: 'invalid_timestamp'
+        });
+        return;
+    }
+
+    const result = commit.command !== undefined
+        ? { processed: processSessionCommand(commit as SessionEvent) }
         : processCommit(commit);
 
-    res.status(200).json({
-        processed
-    });
+    res.status(200).json(result);
 
-    if (processed) {
+    if (result.processed) {
         onCommitProcessed?.();
     }
 });

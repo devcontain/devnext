@@ -1,9 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
 
-// ============================================================
-// Interfaces
-// ============================================================
-
 export interface StatisticCounter {
     week: number;
     total: number;
@@ -44,10 +40,6 @@ interface CommitRow {
     committed_at: string;
 }
 
-// ============================================================
-// Time calculations
-// ============================================================
-
 function getDurationSeconds(
     startedAt: string,
     endedAt: string
@@ -82,10 +74,6 @@ function isWithinWeek(
         && time <= now.getTime();
 }
 
-// ============================================================
-// Database queries
-// ============================================================
-
 function getSessions(db: DatabaseSync): SessionRow[] {
     return db.prepare(`
         SELECT
@@ -117,10 +105,6 @@ function getCommits(db: DatabaseSync): CommitRow[] {
         FROM commits
     `).all() as unknown as CommitRow[];
 }
-
-// ============================================================
-// Session duration
-// ============================================================
 
 export function getNetSessionSeconds(
     session: SessionRow,
@@ -177,10 +161,6 @@ export function getNetSessionSeconds(
     return Math.max(0, grossSeconds - pauseSeconds);
 }
 
-// ============================================================
-// Commit statistics
-// ============================================================
-
 function getCommitStatistics(
     commits: CommitRow[],
     weekStart: Date,
@@ -195,10 +175,6 @@ function getCommitStatistics(
     };
 }
 
-// ============================================================
-// Session statistics
-// ============================================================
-
 function getSessionStatistics(
     sessions: SessionRow[],
     weekStart: Date,
@@ -212,10 +188,6 @@ function getSessionStatistics(
         total: sessions.length
     };
 }
-
-// ============================================================
-// Working hours
-// ============================================================
 
 function getWorkingHours(
     sessions: SessionRow[],
@@ -245,10 +217,6 @@ function getWorkingHours(
         total: totalSeconds / 3600
     };
 }
-
-// ============================================================
-// Current session
-// ============================================================
 
 function getCurrentSession(
     sessions: SessionRow[],
@@ -285,10 +253,6 @@ function getCurrentSession(
     };
 }
 
-// ============================================================
-// Latest completed session
-// ============================================================
-
 function getLatestSessionSeconds(
     sessions: SessionRow[],
     pauses: PauseRow[],
@@ -320,10 +284,6 @@ function getLatestSessionEndedAt(
             Date.parse(b.ended_at!) - Date.parse(a.ended_at!)
         )[0]?.ended_at ?? null;
 }
-
-// ============================================================
-// Public statistics function
-// ============================================================
 
 export function getStatistics(
     db: DatabaseSync,

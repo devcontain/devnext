@@ -12,3 +12,14 @@ export interface GitCommit {
 export interface SessionEvent extends GitCommit {
     command: SessionCommand;
 }
+
+export type CommitStatus =
+    | 'recorded'
+    | 'duplicate'
+    | 'no_active_session'
+    | 'invalid_timestamp';
+
+export interface CommitResult {
+    processed: boolean;
+    status: CommitStatus;
+}
